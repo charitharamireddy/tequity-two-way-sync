@@ -16,7 +16,7 @@
 - [x] 1. Database schema
 - [x] 2. Merge engine (pure logic)
 - [x] 3. Applying a merge to the database
-- [ ] 4. Inbound webhook endpoint
+- [x] 4. Inbound webhook endpoint
 - [ ] 5. Portal save API
 - [ ] 6. Fake Salesforce
 - [ ] 7. Token-bucket rate limiter
@@ -193,18 +193,39 @@ test-support/          shared test helpers (kept outside test/ so the runner doe
   - **Subtask 11:** reconciled changes have no eventId. Decide on a synthetic one (e.g. `reconcile:<sf_id>:<LastModifiedDate>`) stored in `inbound_events`, and use it as the tiebreak.
 - **Commit:** `merge: apply in one transaction with row lock; portal time from Postgres clock`
 
-### 4. Inbound webhook endpoint · design §5, §8
+### 4. Inbound webhook endpoint · design §5, §8 ✅
 - **Goal:** `POST /webhooks/salesforce`: verify the HMAC, validate, insert `event_id` first, find or lock the record (by `sf_id` or `portalId`), merge each field, commit, return 200.
-- **Tests:**
-  - [ ] Bad signature → 401. Nothing stored.
-  - [ ] Invalid payload → 400. Nothing stored.
-  - [ ] **Duplicate `evt_1001` → 200, nothing changes** *(brief demo check 1)*.
-  - [ ] Two copies of the same event arriving together → applied once.
-  - [ ] **A late `evt_0999` (phone, 11:20) after `evt_1001` (11:30:04) → superseded, kept in history** *(brief demo check 2)*.
-  - [ ] An update arriving before its create works.
-  - [ ] A database error → 5xx and rollback. The re-sent event is then applied normally.
-  - [ ] A contact naming an unknown customer → placeholder customer *(D2.3)*.
-- **Commit:** `inbound: dedupe on event_id, per-field merge, 5xx on failure`
+- **Built:**
+  - `src/inbound/signature.js`: `sign` and `verifySignature`. Header `X-Signature: sha256=<hex>`, compared in constant time.
+  - `src/inbound/payload.js`: `parseWebhook` checks the body and maps webhook names to our columns.
+  - `src/inbound/webhookHandler.js`: `handleWebhook`. The steps after the checks run in one transaction.
+  - `src/server.js`: Node `http` server with `POST /webhooks/salesforce`; 404, 405 and 413 (body over 1 MB).
+- **Decisions made while building** (record these in the design document):
+  - **Webhook field names are camelCase, as in the sample:**
+    - contact: `fullName`, `phone`, `email`, `city`, `owner`, `customerId`;
+    - customer: `name`, `status`, `owner`;
+    - `objectType`: `Customer` or `Contact`.
+  - **`customerId` in a webhook is the customer's Salesforce ID.** We store our own customer ID. An unknown customer gets a placeholder (`is_placeholder = true`), which becomes a normal customer when its own webhook arrives.
+  - **Record lookup order:** `sf_id`, then `portalId` (which links our record to its new `sf_id`), then create a new record.
+  - **`last_webhook_at` is updated by every authenticated webhook, duplicates included,** because it measures whether webhooks are arriving (§11).
+  - **A webhook's `result`** is `applied`, `superseded`, `duplicate`, or `mixed` (some fields won and some lost).
+- **Open questions:**
+  - **An unknown field gives 400, so Salesforce won't re-send.** That follows "no other fields", but if Salesforce ever adds a field, we'd lose the known fields in the same webhook. An alternative is to ignore unknown fields and log them.
+  - **A `portalId` already linked to a different `sf_id` gives 400.** That needs a person to look at it, so it should also raise an alert (subtask 13).
+- **Tests** (`test/inbound/webhook.test.js`, 17 tests, over real HTTP):
+  - [x] Bad, missing or tampered signature → 401. Nothing stored.
+  - [x] Invalid payload (10 cases: not JSON, missing ID, wrong object, bad time, unknown field, wrong type …) → 400. Nothing stored.
+  - [x] A new Salesforce contact is created, with history linked to the event and the raw payload kept.
+  - [x] **Duplicate `evt_1001` → 200 `duplicate`, nothing changes** *(brief demo check 1)*.
+  - [x] Two copies of the same event arriving together → applied once.
+  - [x] **A late `evt_0999` (phone, 11:20) after `evt_1001` (11:30:04) → superseded, kept in history** *(brief demo check 2)*.
+  - [x] An update arriving before its create: the create fills in only the newer fields.
+  - [x] A database error → 500 and a full rollback (the event row too). The re-sent event is then applied normally.
+  - [x] A contact naming an unknown customer → placeholder customer, filled in later (same row) *(D2.3)*.
+  - [x] `portalId` links a portal-created record (no duplicate); an already-linked `portalId` → 400.
+  - [x] `last_webhook_at` is updated; 404, 405 and 413 behave correctly.
+- **Still to do in subtask 9:** echo detection (`changedBy` = integration user), `sf_value` updates, and queuing an outbox job when Salesforce differs from our value. Until then, a webhook from the integration user is merged like any other.
+- **Commit:** `inbound: HMAC check, dedupe on event_id first, per-field merge, 5xx on failure`
 
 ### 5. Portal save API · design §2, §6
 - **Goal:** `PATCH /api/contacts/{id}`:
