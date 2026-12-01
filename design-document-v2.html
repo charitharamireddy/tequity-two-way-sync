@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Two-way sync: Salesforce ↔ Tequity portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#fff; --ink:#1b2230; --muted:#5d6676; --line:#d9dde4;
+  --in:#1f7a8c; --in-soft:#e3f2f4; --out:#c2620e; --out-soft:#fbeee2; --db:#3b4a8c; --db-soft:#e8ebf6;
+  --key:#7a3fa0; --key-soft:#f3eaf8;
+  color-scheme:light; box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12161d; --surface:#1a2029; --ink:#e7eaf0; --muted:#9aa3b2; --line:#2d3542;
+  --in:#5cc2d3; --in-soft:#173a40; --out:#f0a05a; --out-soft:#45301c; --db:#9fb0f0; --db-soft:#262d4a;
+  --key:#cfa0ef; --key-soft:#35233f; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#12161d; --surface:#1a2029; --ink:#e7eaf0; --muted:#9aa3b2; --line:#2d3542;
+  --in:#5cc2d3; --in-soft:#173a40; --out:#f0a05a; --out-soft:#45301c; --db:#9fb0f0; --db-soft:#262d4a;
+  --key:#cfa0ef; --key-soft:#35233f; color-scheme:dark;}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1160px;margin:0 auto;padding:40px 24px 64px}
+section > p,.rule p{max-width:80ch}
+h1{font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.15;margin:0 0 10px;font-weight:700;letter-spacing:-.01em;text-align:center}
+.lede{color:var(--muted);margin:0 0 24px}
+section{margin-top:40px}
+h2{display:flex;gap:12px;align-items:baseline;font-size:1.15rem;margin:0 0 12px;font-weight:700}
+h2 .n{color:var(--muted);font-weight:500;min-width:1.4em}
+p{margin:0 0 10px} .muted{color:var(--muted)}
+code{font-size:.88em;background:var(--db-soft);color:var(--db);padding:1px 5px;border-radius:4px;white-space:nowrap}
+.figure{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+.scroll{overflow-x:auto}
+.scroll svg{display:block;min-width:660px;width:100%;height:auto}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin-top:12px;font-size:.88rem;font-weight:500}
+.legend span::before{content:"";display:inline-block;width:22px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle;background:currentColor}
+.legend .i{color:var(--in)} .legend .o{color:var(--out)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px}
+.nums div{background:var(--surface);padding:14px 16px}
+.nums b{display:block;font-size:1.35rem}
+.nums small{color:var(--muted);font-size:.84rem;line-height:1.35;display:block}
+@media (max-width:640px){.nums{grid-template-columns:repeat(2,1fr)}}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.94rem}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-weight:500;color:var(--muted);font-size:.85rem}
+td:first-child{font-weight:500;white-space:nowrap}
+.flow{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin:4px 0 12px;padding:0;list-style:none}
+.flow li{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:.92rem}
+.flow li+li::before{content:"→";color:var(--muted);margin:0 8px 0 -2px}
+.flow.in li{border-color:color-mix(in srgb,var(--in) 40%,var(--line))}
+.flow.out li{border-color:color-mix(in srgb,var(--out) 40%,var(--line))}
+.flow li{display:flex;align-items:center}
+.rule{border-left:4px solid var(--key);background:var(--key-soft);border-radius:0 10px 10px 0;padding:12px 16px;margin:10px 0}
+.rule b{color:var(--key)}
+.rule p:last-child{margin:0}
+.calc{font-variant-numeric:tabular-nums}
+.calc td:last-child{text-align:right;white-space:nowrap}
+.calc tr.total td{font-weight:700;background:var(--key-soft)}
+ol.steps{margin:0;padding-left:1.3em} ol.steps li{margin:4px 0}
+ul.plain{margin:0;padding-left:1.1em} ul.plain li{margin:4px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:640px){.two{grid-template-columns:1fr}}
+.flowfig{margin-top:24px}
+.flowfig h2{margin-bottom:10px}
+.keys{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 0 14px;font-size:.9rem;color:var(--muted)}
+.keys span{display:flex;align-items:center;gap:8px}
+.keys i{display:inline-block;width:26px;height:16px;border-radius:4px}
+.k-call{background:var(--in-soft);border:2px solid var(--in)}
+.k-txn{border:2px dashed var(--in)}
+.k-down{background:var(--out-soft);border:2px solid var(--out)}
+.k-in{height:3px!important;background:var(--in)}
+.k-out{height:3px!important;background:var(--out)}
+.k-plain{border:1.5px solid var(--line);background:var(--surface)}
+.flowfig .scroll svg{min-width:900px}
+</style>
+</head>
+<body>
+<main>
+<h1>Two-way sync: Salesforce ↔ Tequity portal</h1>
+<p class="lede">Customer and contact records stay the same in both systems within 30 seconds, every edit is kept in history, and nothing is lost through duplicates, late webhooks, loops or a 6-hour Salesforce outage.</p>
+
+<div class="nums">
+  <div><b>20 edits/s</b><small>assumed peak: 15 Salesforce + 5 portal</small></div>
+  <div><b>90 calls/s</b><small>our budget under the 100/s cap</small></div>
+  <div><b>1–2 s</b><small>normal sync time (30 s worst case)</small></div>
+  <div><b>21.2 min</b><small>backlog drain after a 6-hour outage</small></div>
+</div>
+
+<div class="figure flowfig">
+  <h2>System architecture</h2>
+  <div class="keys"><span><i class="k-in"></i>Salesforce → Tequity</span><span><i class="k-out"></i>Tequity → Salesforce</span><span><i class="k-call"></i>Takes a rate-limit token</span></div>
+  <div class="scroll"><svg viewBox="0 0 1200 470" role="img" aria-labelledby="at ad">
+<title id="at">System architecture</title>
+<desc id="ad">Salesforce on the left, the Tequity portal on the right, and the public internet between them, where HTTPS is the only path. Inside Salesforce: sales users edit records; a webhook sender reports every change; the record API accepts create, update and query calls with a 100 requests per second cap. Across the internet: (A) Salesforce posts webhooks to our endpoint, outside the cap; (B) we send create and update calls and (C) changed-since queries, which count against the cap. Inside Tequity: a web process holds the webhook endpoint and the portal save API used by portal users, and writes to PostgreSQL; a worker process reads outbox jobs, and both the sync worker and the reconciler take a token from a 90 per second token bucket before every call.</desc>
+<defs>
+<marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>
+<marker id="mi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--in)"/></marker>
+<marker id="mo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--out)"/></marker>
+</defs>
+<style>
+.pt{font:700 17px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink)}
+.ps{font:400 12px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--muted)}
+.gl{font:500 12px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--muted)}
+.bt{font:700 14px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink)}
+.bs{font:400 11.5px ui-monospace,"SF Mono",Menlo,Consolas,monospace;fill:var(--muted)}
+.lane{font:500 12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.12em;fill:var(--muted)}
+.el{font:400 12px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--muted)}
+.eli{font:700 12.5px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--in)}
+.elo{font:700 12.5px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--out)}
+.a{stroke:var(--muted);stroke-width:1.6;fill:none}
+.ai{stroke:var(--in);stroke-width:2.4;fill:none}
+.ao{stroke:var(--out);stroke-width:2.2;fill:none}
+.aod{stroke:var(--out);stroke-width:2;fill:none;stroke-dasharray:6 5}
+</style>
+<rect x="20" y="40" width="370" height="410" rx="16" fill="var(--in-soft)" fill-opacity=".45" stroke="var(--in)" stroke-opacity=".5" stroke-width="1.2"/><text class="pt" x="40" y="68" text-anchor="start">Salesforce</text><text class="ps" x="142" y="68" text-anchor="start">theirs · unchanged</text><rect x="590" y="40" width="590" height="410" rx="16" fill="var(--db-soft)" fill-opacity=".45" stroke="var(--db)" stroke-opacity=".5" stroke-width="1.2"/><text class="pt" x="610" y="68" text-anchor="start">Tequity portal</text><text class="ps" x="738" y="68" text-anchor="start">ours</text><rect x="400" y="40" width="180" height="410" rx="12" fill="none" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 5"/><text class="lane" x="490" y="66" text-anchor="middle">PUBLIC INTERNET</text><text class="ps" x="490" y="84" text-anchor="middle">HTTPS only</text><rect x="40" y="95" width="150" height="52" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="54" y="121" text-anchor="start">Sales users</text><text class="bs" x="54" y="141" text-anchor="start">edit in Salesforce</text><rect x="40" y="200" width="150" height="220" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="54" y="226" text-anchor="start">CRM database</text><text class="bs" x="54" y="246" text-anchor="start">customers</text><text class="bs" x="54" y="263" text-anchor="start">contacts</text><rect x="220" y="200" width="150" height="62" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="234" y="226" text-anchor="start">Webhook sender</text><text class="bs" x="234" y="246" text-anchor="start">on every change</text><rect x="220" y="325" width="150" height="95" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="234" y="351" text-anchor="start">Record API</text><text class="bs" x="234" y="371" text-anchor="start">create · update</text><text class="bs" x="234" y="388" text-anchor="start">query</text><text class="bs" x="234" y="405" text-anchor="start">cap 100 req/s</text><path class="a" d="M115 147V198" marker-end="url(#m)"/><path class="a" d="M190 231H218" marker-end="url(#m)"/><path class="a" d="M220 372H192" marker-end="url(#m)"/><rect x="790" y="95" width="150" height="52" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="804" y="121" text-anchor="start">Portal users</text><text class="bs" x="804" y="141" text-anchor="start">finance · CS</text><rect x="600" y="172" width="352" height="104" rx="12" fill="var(--surface)" fill-opacity=".6" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="5 4"/><text class="gl" x="612" y="190" text-anchor="start">Web process</text><rect x="610" y="200" width="150" height="62" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="624" y="226" text-anchor="start">Webhook endpoint</text><text class="bs" x="624" y="246" text-anchor="start">verify · dedupe</text><rect x="790" y="200" width="150" height="62" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="804" y="226" text-anchor="start">Portal save API</text><text class="bs" x="804" y="246" text-anchor="start">actor = session</text><rect x="600" y="298" width="352" height="134" rx="12" fill="var(--surface)" fill-opacity=".6" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="5 4"/><text class="gl" x="612" y="316" text-anchor="start">Worker process</text><rect x="610" y="325" width="150" height="95" rx="10" fill="var(--in-soft)" stroke="var(--in)" stroke-width="2.2"/><text class="bt" x="624" y="351" text-anchor="start">Token bucket</text><text class="bs" x="624" y="371" text-anchor="start">90 req/s</text><text class="bs" x="624" y="388" text-anchor="start">burst 10</text><text class="bs" x="624" y="405" text-anchor="start">every call</text><rect x="790" y="325" width="150" height="42" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="804" y="351" text-anchor="start">Sync worker</text><rect x="790" y="378" width="150" height="42" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="804" y="404" text-anchor="start">Reconciler</text><rect x="990" y="200" width="170" height="220" rx="10" fill="var(--db-soft)" stroke="var(--db)" stroke-width="1.6"/><text class="bt" x="1004" y="226" text-anchor="start">PostgreSQL</text><text class="bs" x="1004" y="246" text-anchor="start">customers</text><text class="bs" x="1004" y="263" text-anchor="start">contacts</text><text class="bs" x="1004" y="280" text-anchor="start">field_state</text><text class="bs" x="1004" y="297" text-anchor="start">field_history</text><text class="bs" x="1004" y="314" text-anchor="start">inbound_events</text><text class="bs" x="1004" y="331" text-anchor="start">outbox</text><text class="bs" x="1004" y="348" text-anchor="start">sync_state</text><path class="a" d="M865 147V198" marker-end="url(#m)"/><path class="a" d="M952 231H988" marker-end="url(#m)"/><text class="el" x="970" y="222" text-anchor="middle">write</text><path class="ao" d="M990 346H954" marker-end="url(#mo)"/><text class="elo" x="972" y="338" text-anchor="middle">jobs</text><path class="ao" d="M790 346H762" marker-end="url(#mo)"/><path class="ao" d="M790 399H762" marker-end="url(#mo)"/><path class="ai" d="M370 231H608" marker-end="url(#mi)"/><text class="eli" x="490" y="222" text-anchor="middle">(A) webhook POST</text><text class="ps" x="490" y="250" text-anchor="middle">outside the cap</text><path class="ao" d="M610 352H372" marker-end="url(#mo)"/><text class="elo" x="490" y="343" text-anchor="middle">(B) create / update</text><path class="aod" d="M610 402H372" marker-end="url(#mo)"/><text class="elo" x="490" y="393" text-anchor="middle">(C) changed since T</text><text class="ps" x="490" y="432" text-anchor="middle">counts against 100/s</text>
+</svg></div>
+</div>
+
+
+<div class="figure flowfig">
+  <h2>How a change moves</h2>
+  <div class="keys"><span><i class="k-call"></i>Calls Salesforce, takes a rate-limit token</span><span><i class="k-txn"></i>One Postgres transaction</span><span><i class="k-down"></i>Salesforce unreachable</span><span><i class="k-plain"></i>Other step</span></div>
+  <div class="scroll"><svg viewBox="0 0 1200 616" role="img" aria-labelledby="ft fd">
+<title id="ft">How a change moves</title>
+<desc id="fd">Top row: a finance user saves, one transaction writes value, history and outbox, the sync worker skips fields Salesforce already has, takes a token from the 90 per second bucket and sends one update to Salesforce. Right side: Salesforce sends a webhook back down. Bottom row: the webhook endpoint verifies it; if it is our own echo, only sf_value is updated and the loop stops; otherwise it is deduplicated and merged field by field into Postgres, which queues a job only if Salesforce differs, and the portal shows it. Middle: if Salesforce is down for 6 hours, the circuit opens after 5 fails and jobs stay pending; when a probe succeeds the reconciler pulls records changed since the outage into the same merge path, then the backlog drains in about 21 minutes.</desc>
+<defs>
+<marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>
+<marker id="ms" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--in)"/></marker>
+</defs>
+<style>
+.bt{font:700 14px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink)}
+.bs{font:400 11.5px ui-monospace,"SF Mono",Menlo,Consolas,monospace;fill:var(--muted)}
+.lane{font:500 12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.12em;fill:var(--muted)}
+.lo{fill:var(--out)}
+.el{font:400 12px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--muted)}
+.els{font:700 12px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--in)}
+.a{stroke:var(--muted);stroke-width:1.6;fill:none}
+.as{stroke:var(--in);stroke-width:2.4;fill:none}
+</style>
+<text class="lane" x="20" y="40">PORTAL → SALESFORCE · ABOUT 1–2 S</text><rect x="20" y="56" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="36" y="84">Finance user</text><text class="bs" x="36" y="105">edits city</text><rect x="265" y="56" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--in)" stroke-width="1.8" stroke-dasharray="6 5"/><text class="bt" x="281" y="84">Portal save</text><text class="bs" x="281" y="105">value, history, outbox</text><rect x="510" y="56" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="526" y="84">Sync worker</text><text class="bs" x="526" y="105">skip if SF has it</text><rect x="755" y="56" width="180" height="66" rx="10" fill="var(--in-soft)" stroke="var(--in)" stroke-width="2.2"/><text class="bt" x="771" y="84">Token bucket</text><text class="bs" x="771" y="105">90 req/s</text><rect x="1000" y="56" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="1016" y="84">Salesforce</text><text class="bs" x="1016" y="105">update fields</text><path class="a" d="M200 89.0H263" marker-end="url(#m)"/><text class="el" x="232" y="80.0" text-anchor="middle">save</text><path class="a" d="M445 89.0H508" marker-end="url(#m)"/><text class="el" x="477" y="80.0" text-anchor="middle">NOTIFY</text><path class="a" d="M690 89.0H753" marker-end="url(#m)"/><text class="el" x="722" y="80.0" text-anchor="middle">ask</text><path class="as" d="M935 89.0H998" marker-end="url(#ms)"/><text class="els" x="967" y="80.0" text-anchor="middle">1 call</text><rect x="255" y="200" width="690" height="112" rx="14" fill="none" stroke="var(--out)" stroke-width="1.2" stroke-dasharray="4 5" opacity=".7"/><text class="lane lo" x="271" y="222">IF SALESFORCE IS DOWN 6 H</text><rect x="755" y="232" width="180" height="66" rx="10" fill="var(--out-soft)" stroke="var(--out)" stroke-width="2"/><text class="bt" x="771" y="260">Circuit open</text><text class="bs" x="771" y="281">jobs stay pending</text><rect x="510" y="232" width="180" height="66" rx="10" fill="var(--in-soft)" stroke="var(--in)" stroke-width="2.2"/><text class="bt" x="526" y="260">Reconcile</text><text class="bs" x="526" y="281">changed since outage</text><rect x="265" y="232" width="180" height="66" rx="10" fill="var(--in-soft)" stroke="var(--in)" stroke-width="2.2"/><text class="bt" x="281" y="260">Drain backlog</text><text class="bs" x="281" y="281">≈ 21.2 min</text><path class="a" d="M845 122V230" marker-end="url(#m)"/><text class="el" x="855" y="180" text-anchor="start">5 fails</text><path class="a" d="M755 265.0H692" marker-end="url(#m)"/><text class="el" x="722" y="256.0" text-anchor="middle">probe OK</text><path class="a" d="M510 265.0H447" marker-end="url(#m)"/><text class="el" x="477" y="256.0" text-anchor="middle">then</text><path class="a" d="M1090 122V418" marker-end="url(#m)"/><text class="el" x="1080" y="276" text-anchor="end">webhook</text><text class="lane" x="20" y="404">SALESFORCE → PORTAL · ABOUT 1–5 S</text><rect x="1000" y="420" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="1016" y="448">Webhook endpoint</text><text class="bs" x="1016" y="469">verify · no token</text><rect x="510" y="420" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--in)" stroke-width="1.8" stroke-dasharray="6 5"/><text class="bt" x="526" y="448">Dedupe + merge</text><text class="bs" x="526" y="469">event_id · newer wins</text><rect x="265" y="420" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="281" y="448">Postgres</text><text class="bs" x="281" y="469">queue if SF differs</text><rect x="20" y="420" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="36" y="448">Portal shows it</text><text class="bs" x="36" y="469">field by field</text><path d="M755 453.0L845 407.0L935 453.0L845 499.0Z" fill="var(--surface)" stroke="var(--in)" stroke-width="2"/><text class="bt" x="845" y="450.0" text-anchor="middle">Our echo?</text><text class="bs" x="845" y="469.0" text-anchor="middle">changedBy = us</text><path class="a" d="M1000 453.0H937" marker-end="url(#m)"/><path class="a" d="M755 453.0H692" marker-end="url(#m)"/><text class="el" x="722" y="444.0" text-anchor="middle">no</text><path class="a" d="M510 453.0H447" marker-end="url(#m)"/><text class="el" x="477" y="444.0" text-anchor="middle">commit</text><path class="a" d="M265 453.0H202" marker-end="url(#m)"/><text class="el" x="232" y="444.0" text-anchor="middle">read</text><path class="as" d="M600 298V418" marker-end="url(#ms)"/><text class="els" x="612" y="368" text-anchor="start">same merge path</text><path class="a" d="M845 499.0V528" marker-end="url(#m)"/><text class="el" x="855" y="516" text-anchor="start">yes</text><rect x="755" y="530" width="180" height="66" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text class="bt" x="771" y="558">Echo</text><text class="bs" x="771" y="579">update sf_value only</text><text class="els" x="951" y="568">loop stops here</text>
+</svg></div>
+</div>
+
+<section>
+<h2><span class="n">1</span>Assumptions and questions</h2>
+<div class="tw"><table>
+<tr><th>Assumption</th><th>Question we’d ask the client</th></tr>
+<tr><td>Peak 20 edits/s</td><td>What is the real peak, and how much comes from each side?</td></tr>
+<tr><td>Changed fields only</td><td>Does a webhook carry the full record? If yes, we count a field as changed only when it differs from what Salesforce last held.</td></tr>
+<tr><td>Portal time and actor</td><td>Time is the Postgres <code>clock_timestamp()</code>; actor is the logged-in session, not <code>editedBy</code>.</td></tr>
+<tr><td>Dedicated integration user</td><td>Is our Salesforce user used only by this sync? We use it to spot echoes.</td></tr>
+<tr><td>Changed-since query <span class="muted">(API)</span></td><td>Can we list records with <code>LastModifiedDate ≥ T</code>, 2,000 per call?</td></tr>
+<tr><td>Upsert by external ID <span class="muted">(API)</span></td><td>Can we store <code>Portal_Id__c</code> on Salesforce records so retried creates don’t duplicate?</td></tr>
+<tr><td>Salesforce wins ties</td><td>Which side wins two edits in the same millisecond?</td></tr>
+<tr><td>Clocks agree within 1 s</td><td>How closely is Salesforce’s clock synced with ours?</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2><span class="n">2</span>Systems and interfaces</h2>
+<p><b>One codebase, two processes</b> (diagram above). The web process never calls Salesforce; the worker is the only caller, so one rate limiter covers every call. The only thing that crosses between them is <b>outbox rows</b>: record id, operation, field names and priority.</p>
+<div class="tw"><table>
+<tr><th>Interface</th><th>Shape</th></tr>
+<tr><td>Webhook in</td><td><code>POST /webhooks/salesforce</code>, HMAC-signed. We add <code>portalId</code>, so the echo of a portal-created record can be matched before we know its Salesforce id.</td></tr>
+<tr><td>Portal save</td><td><code>PATCH /api/contacts/{id}</code> with the changed fields. Returns 409 if the field changed since the user loaded it.</td></tr>
+<tr><td>Salesforce out</td><td>Upsert by <code>Portal_Id__c</code>, update with only the changed fields, changed-since query.</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2><span class="n">3</span>Subproblems, in build order</h2>
+<ol class="steps">
+<li><b>Per-field merge with history</b>: riskiest, since every path depends on it.</li>
+<li><b>Inbound</b>: verify, remove duplicates, handle late webhooks.</li>
+<li><b>Outbound</b>: durable calls within the rate cap.</li>
+<li><b>Loop prevention</b>: needed once both paths exist.</li>
+<li><b>Creates and ID mapping</b>: no duplicate records.</li>
+<li><b>Outage recovery</b>: circuit breaker, reconciler, drain.</li>
+<li><b>Monitoring</b>: three numbers and alerts.</li>
+</ol>
+</section>
+
+<section>
+<h2><span class="n">4</span>The data we store</h2>
+<div class="tw"><table>
+<tr><th>Table</th><th>Purpose</th></tr>
+<tr><td><code>customers</code>, <code>contacts</code></td><td>Current values the portal shows, plus <code>sf_id</code>.</td></tr>
+<tr><td><code>field_state</code></td><td>One row per field: who currently wins (ordering key) and <code>sf_value</code>, what Salesforce holds.</td></tr>
+<tr><td><code>field_history</code></td><td>Every edit ever: value, who, when, outcome. Never updated or deleted.</td></tr>
+<tr><td><code>inbound_events</code></td><td>Every webhook, keyed by <code>event_id</code>.</td></tr>
+<tr><td><code>outbox</code></td><td>Salesforce calls we still owe. Survives restarts and outages.</td></tr>
+<tr><td><code>sync_state</code></td><td>Reconcile watermark, outage start time.</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2><span class="n">5</span>Inbound path: webhook → Postgres</h2>
+<p>Shown in row 2 of <i>How a change moves</i>: verify signature, insert <code>event_id</code>, lock the row, handle an echo (§9) or merge each field, queue a job only if Salesforce differs, commit and return 200.</p>
+<p class="muted">All in one transaction. Any error rolls back and returns 5xx, so Salesforce re-sends it safely.</p>
+</section>
+
+<section>
+<h2><span class="n">6</span>Outbound path: portal edit → Salesforce</h2>
+<p>Shown in row 1 of <i>How a change moves</i>: one transaction saves the value, history and outbox job; the worker skips fields Salesforce already holds, takes a token and calls Salesforce.</p>
+<div class="tw"><table>
+<tr><th>Response</th><th>What we do</th></tr>
+<tr><td>2xx</td><td>Mark done, set <code>sf_value</code>.</td></tr>
+<tr><td>429</td><td>Pause the whole limiter, then refill slowly from 45/s. Job kept.</td></tr>
+<tr><td>5xx / timeout</td><td>Retry with backoff 1, 2, 4… 60 s. After 5 failures, open the circuit breaker.</td></tr>
+<tr><td>4xx</td><td>Mark failed and show “not synced” on the record. The edit stays.</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2><span class="n">7</span>When both sides change the same record</h2>
+<p>We decide <b>per field</b>, never per record, so edits to different fields both survive. For the same field, the higher <b>ordering key</b> wins and the loser stays in history as <i>superseded</i>.</p>
+<div class="rule"><p><b>Ordering key</b> = (<code>changed_at</code>, source rank, tiebreak id)<br>
+Webhook: <code>changed_at</code> = <code>occurredAt</code>. Portal save: <code>changed_at</code> = Postgres <code>clock_timestamp()</code> after locking the row. Exact ties: Salesforce wins.</p></div>
+<p class="muted">Example: finance sets city = Noida at 11:10:00.000, sales sets city = Pune at 11:10:00.400. Pune wins; Noida stays in history.</p>
+</section>
+
+<section>
+<h2><span class="n">8</span>Duplicate and out-of-order webhooks</h2>
+<div class="two">
+<div class="rule"><p><b>Duplicate</b><br><code>event_id</code> is the primary key of <code>inbound_events</code> and is the first insert. If it already exists, we change nothing and return 200.</p></div>
+<div class="rule"><p><b>Out of order</b><br>A webhook older than the stored ordering key goes into history as <i>superseded</i>. The current value doesn’t change. Each field is judged on its own.</p></div>
+</div>
+</section>
+
+<section>
+<h2><span class="n">9</span>Stopping the sync loop</h2>
+<div class="rule"><p><b>Rule</b><br>A webhook from our integration user is an <b>echo</b>. It never changes the current value; it only updates <code>sf_value</code>. The worker sends a field only while current value ≠ <code>sf_value</code>. Once Salesforce holds our value, nothing more is sent.</p></div>
+<p class="muted">Example: finance sets Noida, we send it, the echo says Noida, so <code>sf_value</code> = current and the loop ends.</p>
+</section>
+
+<section>
+<h2><span class="n">10</span>The 6-hour Salesforce outage</h2>
+<div class="rule"><p><b>Rule</b><br><b>On disk:</b> every portal save stays as a pending outbox job, so restarts lose nothing. The circuit breaker stops retries and sends one probe every 30 s.<br>
+<b>Recovery:</b> first the reconciler fetches records Salesforce changed since the outage began (recovering lost webhooks), then the worker drains the outbox, live edits first.</p></div>
+<div class="tw"><table class="calc">
+<tr><th>Step</th><th>Arithmetic</th><th>Result</th></tr>
+<tr><td>Outage length</td><td>6 h × 3,600</td><td>21,600 s</td></tr>
+<tr><td>Portal backlog</td><td>5 edits/s × 21,600 s</td><td>108,000 calls</td></tr>
+<tr><td>Reconcile queries</td><td>(15 × 21,600) ÷ 2,000 per page</td><td>162 calls</td></tr>
+<tr><td>Rate left for backlog</td><td>90 budget − 5 live</td><td>85 calls/s</td></tr>
+<tr class="total"><td>Drain time</td><td>108,162 ÷ 85 = 1,272.5 s ÷ 60</td><td>≈ 21.2 min</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2><span class="n">11</span>Three numbers we watch</h2>
+<div class="tw"><table>
+<tr><th>Number</th><th>Normal</th><th>Call someone when</th></tr>
+<tr><td>Age of oldest pending outbox job</td><td>&lt; 5 s</td><td>&gt; 60 s for 5 min</td></tr>
+<tr><td>Time since last webhook</td><td>seconds</td><td>&gt; 5 min in business hours</td></tr>
+<tr><td>Salesforce error rate (429 + 5xx)</td><td>&lt; 0.5%</td><td>&gt; 5% for 5 min</td></tr>
+</table></div>
+</section>
+
+</main>
+</body>
+</html>

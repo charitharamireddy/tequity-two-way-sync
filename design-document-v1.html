@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-Way Sync Design</title>
+<meta name="description" content="Design v2: two-way sync of customer and contact records between Salesforce and the Tequity portal.">
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --ink: #1d1f23; --muted: #5d6470; --line: #dfe2e6;
+    --accent: #2457c5; --accent-soft: #eef3fd; --warn: #9a5b00; --warn-soft: #fdf3e2;
+    --bad: #b42318; --code-bg: #f1f3f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121417; --surface: #1b1e23; --ink: #e7e9ec; --muted: #a2a9b4; --line: #2e333b;
+      --accent: #7fa6ff; --accent-soft: #1d2a45; --warn: #f0b45a; --warn-soft: #3a2c14;
+      --bad: #ff8a80; --code-bg: #23272e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121417; --surface: #1b1e23; --ink: #e7e9ec; --muted: #a2a9b4; --line: #2e333b;
+    --accent: #7fa6ff; --accent-soft: #1d2a45; --warn: #f0b45a; --warn-soft: #3a2c14;
+    --bad: #ff8a80; --code-bg: #23272e;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .page { max-width: 900px; margin: 0 auto; padding: 28px 16px 64px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 4px 0 6px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
+  h2 .n { color: var(--accent); margin-right: 8px; }
+  h3 { font-size: 16.5px; margin: 0 0 8px; }
+  p { margin: 0 0 10px; }
+  ul, ol { margin: 0 0 10px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .87em; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .muted { color: var(--muted); }
+  .flag { color: var(--warn); font-weight: 700; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 14px; }
+  @media (max-width: 680px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .v { font-size: 21px; font-weight: 700; line-height: 1.2; }
+  .stat .l { color: var(--muted); font-size: 12.5px; }
+
+  .table-wrap { overflow-x: auto; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12.5px; color: var(--muted); font-weight: 650; background: var(--code-bg); }
+  tr:last-child td { border-bottom: 0; }
+  td.r, th.r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 14px; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 560px; height: auto; }
+  .d-sf { fill: var(--code-bg); stroke: var(--muted); stroke-width: 1.5; }
+  .d-ours { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .d-proc { fill: var(--surface); stroke: var(--accent); stroke-width: 1.4; }
+  .d-line { stroke: var(--ink); stroke-width: 1.6; fill: none; }
+  .d-bound { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 7 6; }
+  .d-head { fill: var(--ink); }
+  .d-t { fill: var(--ink); font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .d-s { fill: var(--muted); font: 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .d-l { fill: var(--ink); font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+  .d-lb { fill: var(--bad); font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+  /* Rule boxes: one format everywhere */
+  .rule { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--surface); padding: 12px 14px; margin: 0 0 12px; }
+  .rule dl { display: grid; grid-template-columns: 140px 1fr; gap: 5px 14px; margin: 0; font-size: 14.5px; }
+  .rule dt { font-weight: 650; color: var(--muted); font-size: 13px; padding-top: 1px; }
+  .rule dd { margin: 0; }
+  @media (max-width: 600px) { .rule dl { grid-template-columns: 1fr; } .rule dd { margin-bottom: 6px; } }
+
+  .note { border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; font-size: 14.5px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+  .math { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.75; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; white-space: pre; overflow-x: auto; }
+  .math b { color: var(--accent); }
+  .glossary { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; font-size: 14px; margin: 0; }
+  .glossary div { margin: 0; }
+  @media (max-width: 680px) { .glossary { grid-template-columns: 1fr; } }
+  .toc { columns: 2; column-gap: 28px; font-size: 14px; margin: 0; }
+  @media (max-width: 600px) { .toc { columns: 1; } }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
+
+  @page { margin: 15mm 14mm; }
+  @media print {
+    :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
+      --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; --line: #bbb;
+      --accent: #1d47a6; --accent-soft: #f1f5fd; --warn: #7a4800; --warn-soft: #fbf4e6;
+      --bad: #a01d12; --code-bg: #f2f2f2;
+    }
+    body { font-size: 9.5pt; line-height: 1.42; background: #fff; }
+    .page { max-width: none; padding: 0; }
+    h1 { font-size: 19pt; }
+    h2 { font-size: 13pt; margin: 14px 0 6px; padding-bottom: 3px; }
+    h3 { font-size: 10.5pt; margin-bottom: 4px; }
+    p, ul, ol { margin-bottom: 6px; }
+    li { margin: 1px 0; }
+    table { font-size: 8.6pt; }
+    th, td { padding: 4px 7px; }
+    .table-wrap { overflow: visible; margin-bottom: 8px; }
+    .rule { padding: 7px 10px; margin-bottom: 7px; }
+    .rule dl { font-size: 9pt; grid-template-columns: 110px 1fr; gap: 2px 10px; }
+    .rule dt { font-size: 8.5pt; }
+    .card, .note { padding: 7px 10px; margin-bottom: 8px; }
+    .glossary { font-size: 8.8pt; gap: 1px 16px; }
+    .stats { gap: 6px; margin-bottom: 8px; }
+    .stat { padding: 5px 8px; }
+    .stat .v { font-size: 13pt; }
+    .stat .l { font-size: 8pt; }
+    .math { font-size: 9pt; line-height: 1.5; padding: 6px 10px; margin-bottom: 8px; }
+    .diagram { padding: 4px; margin-bottom: 8px; }
+    .diagram svg { min-width: 0; width: 78%; margin: 0 auto; }
+    .pb { break-before: page; }
+    .rule, .note, .diagram, .math, .card, .stats, tr { break-inside: avoid; }
+    h2, h3 { break-after: avoid; }
+    a { color: inherit; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ================= SUMMARY ================= -->
+<header>
+  <div class="eyebrow">Tequity · Round 3 · Design v2 · 1 Dec 2026 · Author: [your name]</div>
+  <h1>Two-way sync: Salesforce ↔ Tequity portal</h1>
+</header>
+
+<p><strong>The problem.</strong> Sales staff edit customers and contacts in Salesforce, and finance staff edit the same records in our portal (PostgreSQL). Both copies must match within 30 seconds, field by field, and keep a full history of who changed what. This must hold even when webhooks arrive twice or out of order, our own updates come back to us, and Salesforce is unreachable for 6 hours.</p>
+
+<div class="diagram" role="img" aria-label="Salesforce calls our webhook endpoint (A). Our worker calls the Salesforce record API (B) and the changed-since query (C). The web process and the worker share PostgreSQL.">
+<svg viewBox="0 0 760 340" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head"/></marker></defs>
+  <rect x="10" y="40" width="200" height="285" rx="12" class="d-sf"/>
+  <text x="110" y="72" text-anchor="middle" class="d-t">Salesforce CRM</text>
+  <text x="110" y="92" text-anchor="middle" class="d-s">theirs · unchanged</text>
+  <text x="110" y="180" text-anchor="middle" class="d-s">sales users edit here</text>
+  <text x="110" y="198" text-anchor="middle" class="d-s">record API: cap 100 req/s</text>
+  <line x1="285" y1="26" x2="285" y2="332" class="d-bound"/>
+  <text x="285" y="18" text-anchor="middle" class="d-lb">Public internet · HTTPS only</text>
+  <rect x="355" y="32" width="395" height="298" rx="14" class="d-ours"/>
+  <text x="372" y="54" class="d-t">Tequity portal (ours)</text>
+  <rect x="375" y="66" width="355" height="62" rx="9" class="d-proc"/>
+  <text x="552" y="91" text-anchor="middle" class="d-t">Web process</text>
+  <text x="552" y="112" text-anchor="middle" class="d-s">webhook endpoint · portal save API (finance users)</text>
+  <rect x="375" y="152" width="355" height="62" rx="9" class="d-proc"/>
+  <text x="552" y="177" text-anchor="middle" class="d-t">PostgreSQL</text>
+  <text x="552" y="198" text-anchor="middle" class="d-s">current values · history · outbox (our queue)</text>
+  <rect x="375" y="240" width="355" height="76" rx="9" class="d-proc"/>
+  <text x="552" y="264" text-anchor="middle" class="d-t">Worker process</text>
+  <text x="552" y="284" text-anchor="middle" class="d-s">sync worker · token bucket 90 calls/s</text>
+  <text x="552" y="302" text-anchor="middle" class="d-s">reconciler</text>
+  <line x1="552" y1="128" x2="552" y2="150" class="d-line" marker-end="url(#ah)"/>
+  <line x1="552" y1="214" x2="552" y2="238" class="d-line" marker-end="url(#ah)"/>
+  <text x="562" y="232" class="d-l">outbox rows</text>
+  <line x1="210" y1="97" x2="373" y2="97" class="d-line" marker-end="url(#ah)"/>
+  <text x="220" y="88" class="d-l">(A) webhook</text>
+  <line x1="375" y1="266" x2="212" y2="266" class="d-line" marker-end="url(#ah)"/>
+  <text x="220" y="257" class="d-l">(B) create / update</text>
+  <line x1="375" y1="304" x2="212" y2="304" class="d-line" marker-end="url(#ah)"/>
+  <text x="220" y="295" class="d-l">(C) changed-since ⚠</text>
+</svg>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="v">20 edits/s</div><div class="l">design peak (15 Salesforce + 5 portal)</div></div>
+  <div class="stat"><div class="v">90 calls/s</div><div class="l">our budget under the 100/s cap</div></div>
+  <div class="stat"><div class="v">~1–2 s</div><div class="l">normal sync time (limit: 30 s)</div></div>
+  <div class="stat"><div class="v">21.2 min</div><div class="l">backlog drain after a 6-hour outage (<a href="#s8">§8</a>)</div></div>
+</div>
+
+<div class="card">
+<strong>Four core rules</strong>
+<ul style="margin:6px 0 0">
+  <li><strong>Duplicate:</strong> <code>eventId</code> is a primary key. A second copy changes nothing and gets <code>200</code>. <a href="#r-dup">§7.2</a></li>
+  <li><strong>Out of order:</strong> each field keeps the time of its current value. An older event goes into history only. <a href="#r-ooo">§7.3</a></li>
+  <li><strong>Loop:</strong> it's an echo only if it comes from our integration user <em>and</em> matches what we sent. We send only when Salesforce differs from our value, with at most 3 repair sends per field in 10 min. <a href="#r-loop">§7.4</a></li>
+  <li><strong>Outage:</strong> calls wait in a Postgres outbox. On recovery we fetch Salesforce's changes first, then drain at 85 calls/s. <a href="#r-out">§7.5</a></li>
+</ul>
+</div>
+
+<div class="card">
+<strong>Glossary</strong>
+<div class="glossary" style="margin-top:6px">
+  <div><strong>Current value</strong>: the winning value of a field, shown to users.</div>
+  <div><strong>Ordering key</strong>: decides which edit wins (<a href="#r-conf">§7.1</a>).</div>
+  <div><strong>Superseded</strong>: an edit that lost. It stays in history.</div>
+  <div><strong>Outbox</strong>: Postgres table of Salesforce calls we still owe. It is our queue.</div>
+  <div><strong>Echo</strong>: Salesforce's webhook about a change <em>we</em> made (<a href="#r-loop">§7.4</a>).</div>
+  <div><strong><code>sf_value</code></strong>: what we believe Salesforce holds for a field right now.</div>
+  <div><strong>Repair send</strong>: a call made because Salesforce differs from our value, not because a user edited.</div>
+  <div><strong>Reconcile</strong>: ask Salesforce what changed during a period, then merge it.</div>
+</div>
+</div>
+
+<nav class="card no-print" aria-label="Contents">
+<strong>Contents</strong>
+<ol class="toc" style="margin-top:6px">
+  <li><a href="#s1">Assumptions and questions</a></li>
+  <li><a href="#s2">Systems and who calls whom</a></li>
+  <li><a href="#s3">Subproblems in build order</a></li>
+  <li><a href="#s4">Data we store</a></li>
+  <li><a href="#s5">Inbound path</a></li>
+  <li><a href="#s6">Outbound path</a></li>
+  <li><a href="#s7">Rules</a></li>
+  <li><a href="#s8">The 6-hour outage</a></li>
+  <li><a href="#s9">Three numbers we watch</a></li>
+  <li><a href="#s10">Out of scope</a></li>
+  <li><a href="#appA">Appendices A–E</a></li>
+</ol>
+</nav>
+
+<!-- ================= 1 ================= -->
+<h2 id="s1" class="pb"><span class="n">1</span>Assumptions and questions</h2>
+<p>Q1–Q5 are the questions the brief asks. Q6–Q9 are the ones that change the design most. <span class="flag">⚠</span> marks a Salesforce API the brief does not give us. The other questions are in <a href="#appA">Appendix A</a>.</p>
+<div class="table-wrap"><table>
+  <tr><th>#</th><th>Question</th><th>Our assumption</th><th>If the answer is different</th></tr>
+  <tr><td>Q1</td><td>Edits/s at peak and in a quiet hour?</td><td>Peak <strong>20/s</strong> (15 Salesforce + 5 portal). Quiet ~1/s. Stress test 100/s (75 + 25).</td><td>Only portal edits use the cap. If they pass 45/s, recovery takes longer than the outage. If they pass 90/s, live sync fails (<a href="#s8">§8</a>).</td></tr>
+  <tr><td>Q2</td><td>Does a webhook carry only changed fields, or the whole record?</td><td><strong>Changed fields only</strong>, as in the sample.</td><td>Whole record: a field counts as changed only if it differs from <code>sf_value</code>.</td></tr>
+  <tr><td>Q3 <span class="flag">⚠</span></td><td>Can we ask Salesforce which records changed during the outage?</td><td>Yes: "modified since T", 2,000 records per call.</td><td>If no: those changes are lost unless we compare all 5M records. If only one record per call: the drain takes 84.7 min.</td></tr>
+  <tr><td>Q4</td><td>Two portal users edit the same field. What does the second see, and what goes to Salesforce?</td><td>The second save gets <code>409</code> with who changed it and when. Salesforce gets one call with the current value.</td><td>If the client wants last-save-wins: drop the check. History still keeps both values.</td></tr>
+  <tr><td>Q5</td><td>What orders a portal edit, given the sample has no time?</td><td>Postgres <code>clock_timestamp()</code>, read after locking the row. Actor = the logged-in session.</td><td>A browser time can't be trusted for order. We'd store it for display only.</td></tr>
+  <tr><td>Q6</td><td>Is the integration user used only by this sync?</td><td>Yes.</td><td>Mostly still safe, because an echo must also match what we sent. We'd lose the real "who" for other integrations' edits.</td></tr>
+  <tr><td>Q7 <span class="flag">⚠</span></td><td>Does an update change only the fields we send?</td><td>Yes (partial update).</td><td>A full-record write could overwrite newer Salesforce edits. We'd need read-then-conditional-update.</td></tr>
+  <tr><td>Q8 <span class="flag">⚠</span></td><td>Upsert by external ID <code>Portal_Id__c</code>, and <code>portalId</code> in the webhook?</td><td>Yes to both.</td><td>A retried create could create a duplicate. We'd look up before each retry and match echoes to in-flight creates.</td></tr>
+  <tr><td>Q9</td><td>How far apart are Salesforce's clock and ours?</td><td>≤ 1 s. We measure it from echoes (<a href="#s9">§9</a>).</td><td>Larger: same-field edits within that gap may pick the wrong winner. We'd switch to field ownership.</td></tr>
+</table></div>
+
+<!-- ================= 2 ================= -->
+<h2 id="s2"><span class="n">2</span>Systems and who calls whom</h2>
+<p>The diagram is in the summary. Users never cross the boundary. <strong>HTTPS over the public internet is the only connection between the two systems.</strong></p>
+<div class="table-wrap"><table>
+  <tr><th>Arrow</th><th>Caller → callee</th><th>Interface</th><th>Uses the cap?</th></tr>
+  <tr><td>A</td><td>Salesforce → our webhook endpoint</td><td><code>POST /webhooks/salesforce</code>, HMAC signature header. Body: the brief's sample + <code>portalId</code> (added so the echo of a create finds our record). Replies <code>200</code> handled · <code>400</code> invalid · <code>401</code> bad signature · <code>5xx</code> please retry.</td><td>No</td></tr>
+  <tr><td>B</td><td>Our worker → Salesforce record API</td><td>Create = upsert by <code>Portal_Id__c</code>. Update = only the changed fields. We handle <code>2xx</code>, <code>429</code>, <code>4xx</code>, <code>5xx</code>/timeout.</td><td><strong>Yes</strong>, retries too</td></tr>
+  <tr><td>C <span class="flag">⚠</span></td><td>Our reconciler → Salesforce</td><td>"Records with <code>LastModifiedDate ≥ T</code>", one page of up to 2,000 at a time. Runs after an outage and every 15 min as a safety net.</td><td><strong>Yes</strong></td></tr>
+</table></div>
+<p><strong>Portal side:</strong> <code>PATCH /api/contacts/{id}</code> with <code>changedFields</code> and the version the user loaded. Returns <code>200</code> or <code>409</code>.</p>
+<p><strong>One service or two?</strong> One codebase, two processes. The web process never calls Salesforce. The worker is the only caller, so one rate limiter covers every call. <strong>Only outbox rows cross between them</strong>: record ID, operation, field names and priority.</p>
+
+<!-- ================= 3 ================= -->
+<h2 id="s3"><span class="n">3</span>Subproblems, in build order</h2>
+<ol>
+  <li><strong>Merge per field, with history.</strong> First, because it's the riskiest: if it's wrong, values are lost silently, and every path uses it.</li>
+  <li><strong>Inbound: check, remove duplicates, handle late events.</strong> Salesforce delivers twice and out of order from day one.</li>
+  <li><strong>Outbound: durable calls within the rate cap.</strong> A portal edit must survive a failed call, and we must never exceed 100/s.</li>
+  <li><strong>Loop and convergence.</strong> This only exists once both paths exist. A mistake here means endless calls, or two systems holding different values.</li>
+  <li><strong>Creates and identity.</strong> Needed for creates on both sides. The risk is duplicate records.</li>
+  <li><strong>Outage and recovery.</strong> Builds on 3 and 4. It needs a durable backlog and a way to recover lost webhooks.</li>
+  <li><strong>Monitoring.</strong> Tells us when 1–6 fail in production.</li>
+</ol>
+
+<!-- ================= 4 ================= -->
+<h2 id="s4"><span class="n">4</span>Data we store</h2>
+<p>Everything lives in PostgreSQL. The column lists are in <a href="#appB">Appendix B</a>.</p>
+<div class="table-wrap"><table>
+  <tr><th>Table</th><th>Purpose</th></tr>
+  <tr><td><code>customers</code></td><td>Current customer values, our ID, and <code>sf_id</code> (empty until Salesforce confirms).</td></tr>
+  <tr><td><code>contacts</code></td><td>Current contact values. Points to the customer by <em>our</em> ID.</td></tr>
+  <tr><td><code>field_state</code></td><td>One row per field: the ordering key of the current value, plus <code>sf_value</code>.</td></tr>
+  <tr><td><code>field_history</code></td><td>Every edit ever made, with who, when and the outcome. Rows are never changed.</td></tr>
+  <tr><td><code>inbound_events</code></td><td>Every accepted webhook, keyed by <code>eventId</code>.</td></tr>
+  <tr><td><code>outbox</code></td><td>Salesforce calls we still owe. Survives restarts and outages.</td></tr>
+  <tr><td><code>sync_state</code></td><td>Where reconciliation restarts: watermark, last webhook time, outage start.</td></tr>
+</table></div>
+
+<!-- ================= 5 ================= -->
+<h2 id="s5"><span class="n">5</span>Inbound path: webhook → Postgres</h2>
+<ol>
+  <li><strong>Check</strong> the signature (<code>401</code>) and payload (<code>400</code>). Nothing is stored before this passes.</li>
+  <li><strong>Remove duplicates:</strong> insert <code>eventId</code> into <code>inbound_events</code> as the first write (<a href="#r-dup">§7.2</a>).</li>
+  <li><strong>Find and lock</strong> the record by <code>sf_id</code> or <code>portalId</code>. If it's new, create it. If a contact names an unknown customer, create a placeholder customer.</li>
+  <li><strong>For each field:</strong> echo (<a href="#r-loop">§7.4</a>), or merge by ordering key (<a href="#r-conf">§7.1</a>, <a href="#r-ooo">§7.3</a>). Always add a history row.</li>
+  <li><strong>Convergence:</strong> if the current value ≠ <code>sf_value</code>, queue an outbox job for that field (<a href="#r-loop">§7.4</a>).</li>
+  <li><strong>Commit and return <code>200</code>.</strong> On error, roll back and return <code>5xx</code>, so Salesforce retries. Step 2 makes the retry safe.</li>
+</ol>
+
+<!-- ================= 6 ================= -->
+<h2 id="s6"><span class="n">6</span>Outbound path: portal edit → Salesforce</h2>
+<ol>
+  <li><strong>Save:</strong> lock the row. <code>changed_at</code> = <code>clock_timestamp()</code>, actor = session. Version check (Q4).</li>
+  <li><strong>One transaction:</strong> current value, <code>field_state</code>, history row, and an outbox job (field names, <code>priority = live</code>).</li>
+  <li><strong>Claim:</strong> the worker takes jobs with <code>FOR UPDATE SKIP LOCKED</code>, live first, one job at a time per record. A contact's create waits until its customer has an <code>sf_id</code>. It sets <code>locked_until</code>.</li>
+  <li><strong>Prepare:</strong> skip any field whose current value = <code>sf_value</code>. Write <code>sent_values</code>. Take a token.</li>
+  <li><strong>Call Salesforce:</strong> upsert (create) or update with only those fields.</li>
+  <li><strong>Result:</strong>
+    <ul>
+      <li><code>2xx</code>: done. Save <code>sf_id</code> and <code>sf_value</code>.</li>
+      <li><code>429</code>: slow down. The job is kept.</li>
+      <li><code>5xx</code> or timeout: back off 1, 2, 4 … 60 s. After 5 failures in a row, open the circuit breaker. The job is kept.</li>
+      <li><code>4xx</code>: mark the job <code>failed</code> and show it in the portal.</li>
+      <li>Crash: once <code>locked_until</code> passes, the job is claimed again.</li>
+    </ul>
+  </li>
+</ol>
+<div class="card">
+<strong>Rate limiter: token bucket.</strong> Every call takes a token first: sync jobs, retries, reconcile queries and probes. It refills at <strong>90/s</strong> and holds at most <strong>10</strong>, so any 1-second window allows at most 10 + 90 = 100 calls. The bucket starts empty after a restart. On <code>429</code>: pause for <code>Retry-After</code> (5 s if missing), resume at 45/s, and add 5/s every 10 s. Only one worker is active (Postgres advisory lock), so there is only one bucket.
+</div>
+<p><strong>Why ~1–2 s:</strong> worker wakes ≤ 1 s + call ~0.5 s. The queue is nearly empty, because 5 calls/s is 6% of 90. Inbound time also includes Salesforce's own webhook delay (<a href="#appA">Q12</a>). Up to 4 retries (1 + 2 + 4 + 8 = 15 s) still fit inside 30 s. Bulk jobs use <code>priority = backlog</code>, so they never delay a single edit.</p>
+
+<!-- ================= 7 ================= -->
+<h2 id="s7"><span class="n">7</span>Rules</h2>
+
+<div class="rule" id="r-conf">
+<h3>7.1 Both sides change the same record</h3>
+<dl>
+  <dt>Rule</dt><dd>Decide <strong>per field</strong>. The higher ordering key <code>(changed_at, source, tiebreak)</code> wins, and the loser is kept as <code>superseded</code>. On an exact tie, Salesforce beats the portal; between two Salesforce events, the higher <code>eventId</code> wins.</dd>
+  <dt>Field that decides</dt><dd>Webhook: <code>occurredAt</code>. Portal save: Postgres <code>clock_timestamp()</code> after the row lock. Reconcile: <code>LastModifiedDate</code> <span class="flag">⚠</span>. All compared to the millisecond.</dd>
+  <dt>Example</dt><dd>Finance sets city = <strong>Noida</strong> at 11:10:00.000. Sales sets city = <strong>Pune</strong> at 11:10:00.400. <strong>Pune</strong> is current, and Noida stays in history. The phone, edited at the same moment, is a different field, so both edits survive.</dd>
+  <dt>Why it's safe</dt><dd>Different fields never compete. Outbound calls carry only the changed fields. The result is the same whatever order messages arrive in. Two portal users are kept in order by the row lock and the <code>409</code> check.</dd>
+</dl>
+</div>
+
+<div class="rule" id="r-dup">
+<h3>7.2 Duplicate webhook</h3>
+<dl>
+  <dt>Rule</dt><dd>The insert into <code>inbound_events</code> is the first write. If the <code>eventId</code> already exists, stop and return <code>200</code>.</dd>
+  <dt>Field that decides</dt><dd><code>eventId</code> (primary key).</dd>
+  <dt>Example</dt><dd><code>evt_1001</code> (phone = +919876543210) arrives at 11:30:05 and again at 11:30:09. The second copy changes nothing.</dd>
+  <dt>Why it's safe</dt><dd>If two copies arrive at once, the database makes the second wait for the first, then rejects it. Returning <code>200</code> stops Salesforce sending it again.</dd>
+</dl>
+</div>
+
+<div class="rule" id="r-ooo">
+<h3>7.3 Older webhook after a newer one</h3>
+<dl>
+  <dt>Rule</dt><dd>If a field's incoming ordering key is lower than the stored one, add it to history as <code>superseded</code> and leave the current value alone. Update <code>sf_value</code> only if <code>occurredAt</code> &gt; <code>sf_value_at</code>.</dd>
+  <dt>Field that decides</dt><dd><code>occurredAt</code> vs <code>field_state.changed_at</code>.</dd>
+  <dt>Example</dt><dd><code>evt_1001</code> (phone, 11:30:04) is applied. Then a late <code>evt_0999</code> (phone, 11:20) arrives: superseded, but kept in history.</dd>
+  <dt>Why it's safe</dt><dd>Each field is judged on its own, so a late event can lose on phone and still win on email. An update that arrives before its create works the same way.</dd>
+</dl>
+</div>
+
+<div class="rule" id="r-loop">
+<h3>7.4 Stopping the loop</h3>
+<dl>
+  <dt>Rule</dt><dd>
+    A field change is an <strong>echo only if</strong> <code>changedBy</code> = our integration user <strong>and</strong> its value equals the <code>sent_values</code> of one of our jobs for that field in the last 10 min. An echo only updates <code>sf_value</code>. Anything else is a normal Salesforce edit (<a href="#r-conf">§7.1</a>).<br>
+    We send a field only while its current value ≠ <code>sf_value</code>. A repair send happens at most <strong>3 times per field in 10 min</strong>; after that we stop and alert.
+  </dd>
+  <dt>Field that decides</dt><dd><code>changedBy</code> + <code>outbox.sent_values</code> (is it an echo?). Current value vs <code>sf_value</code> (do we send?).</dd>
+  <dt>Example</dt><dd>
+    We send city = Noida, and the echo says Noida. That matches, so <code>sf_value</code> = Noida = current, and nothing more is sent.<br>
+    If Salesforce automation turns our <code>+919876543210</code> into <code>+91 98765 43210</code>, the echo doesn't match what we sent. It becomes a normal Salesforce edit, and wins because it's newer. Both sides then hold the reformatted number, and nothing more is sent.
+  </dd>
+  <dt>Why it's safe</dt><dd>A call is made only while Salesforce differs from our value. Once Salesforce holds it, the echo makes them equal. A changed value is accepted as Salesforce's edit instead of being re-sent forever. The repair cap catches any case we didn't foresee. The history of this rule is in <a href="#appE">Appendix E</a>.</dd>
+</dl>
+</div>
+
+<div class="rule" id="r-out">
+<h3>7.5 The 6-hour outage</h3>
+<dl>
+  <dt>Rule</dt><dd>Portal edits keep committing, and their jobs wait in the outbox on disk. After 5 failures in a row the circuit breaker opens, and we probe every 30 s. On recovery we <strong>reconcile first, then drain</strong>, with live edits first.</dd>
+  <dt>Field that decides</dt><dd>Reconcile: a Salesforce field counts as changed only if it ≠ <code>sf_value</code>. It's stamped with <code>LastModifiedDate</code> <span class="flag">⚠</span>.</dd>
+  <dt>Example</dt><dd>See <a href="#s8">§8</a>: Pune, Noida and a phone change during the outage.</dd>
+  <dt>Why it's safe</dt><dd>Nothing pending is held only in memory. Every job re-checks against <code>sf_value</code> before sending, so a stale value never overwrites a newer Salesforce edit.</dd>
+</dl>
+</div>
+
+<!-- ================= 8 ================= -->
+<h2 id="s8"><span class="n">8</span>The 6-hour outage</h2>
+<p><strong>On disk:</strong> every portal edit, plus its outbox job (<code>pending</code>), plus <code>outage_started_at</code>. A restart loses nothing. Webhooks Salesforce tried to send may be lost; reconciling recovers them.</p>
+<p><strong>Recovery order:</strong></p>
+<ol>
+  <li>A probe succeeds.</li>
+  <li><strong>Reconcile:</strong> fetch records modified since <code>outage_started_at − 5 min</code> and merge them.</li>
+  <li><strong>Drain:</strong> send the outbox with every token left after live edits.</li>
+</ol>
+<p class="muted">Why this order: Salesforce had city = Pune. During the outage, finance sets Noida (queued) and sales changes only the phone. Reconciling first shows that city still equals <code>sf_value</code>, so it isn't a Salesforce change: Noida stays and is sent. The phone is applied.</p>
+
+<div class="math">Backlog     5 portal edits/s × 21,600 s           = <b>108,000 calls</b>
+Reconcile   15 Salesforce edits/s × 21,600 ÷ 2,000 = <b>162 calls</b>
+Spare       90 − 5 live calls/s                  = <b>85 calls/s</b>
+Drain       108,162 ÷ 85                         = <b>1,272.5 s</b>
+Minutes     1,272.5 ÷ 60                         ≈ <b>21.2 min</b></div>
+
+<div class="table-wrap"><table>
+  <tr><th>Scenario</th><th>Division</th><th class="r">Drain</th></tr>
+  <tr><td><strong>Design peak</strong> (15 / 5)</td><td>108,162 ÷ 85 = 1,272.5 s</td><td class="r"><strong>21.2 min</strong></td></tr>
+  <tr><td>Design peak, one record per query call</td><td>(108,000 + 324,000) ÷ 85 = 5,082 s</td><td class="r">84.7 min</td></tr>
+  <tr><td><strong>Stress test</strong> (75 / 25)</td><td>(540,000 + 810) ÷ (90 − 25) = 540,810 ÷ 65 = 8,320 s</td><td class="r"><strong>138.7 min</strong></td></tr>
+  <tr><td>Stress test, one record per query call</td><td>2,160,000 ÷ 65 = 33,231 s</td><td class="r">553.8 min</td></tr>
+</table></div>
+<p><strong>Reading the numbers:</strong></p>
+<ul>
+  <li>These are the <em>fastest possible</em> drains. 429s make them longer, but no work is lost.</li>
+  <li>Breaking points: at 45 portal edits/s, recovery takes as long as the outage. At 90/s, live sync fails. The fix is the batch API (<a href="#appA">Q13</a>), not more workers.</li>
+  <li>During the drain, echoes raise inbound traffic to about 105 webhooks/s.</li>
+  <li>Limit: reconciling sees only each record's <em>final</em> value, so values in between are lost (<a href="#appA">Q16</a> would fix this).</li>
+</ul>
+
+<!-- ================= 9 ================= -->
+<h2 id="s9"><span class="n">9</span>Three numbers we watch</h2>
+<div class="table-wrap"><table>
+  <tr><th>Number</th><th>Normal</th><th>Call someone when</th><th>It means</th></tr>
+  <tr><td><strong>Age of the oldest pending live outbox job</strong></td><td>&lt; 5 s</td><td><strong>&gt; 60 s for 5 min</strong> while Salesforce is up</td><td>The 30 s target is being missed outbound.</td></tr>
+  <tr><td><strong>Time since the last webhook</strong> (business hours)</td><td>seconds</td><td><strong>&gt; 5 min</strong></td><td>Webhooks are being lost. Reconcile now.</td></tr>
+  <tr><td><strong>Salesforce error rate</strong> (429 + 5xx + timeouts ÷ calls)</td><td>&lt; 0.5%</td><td><strong>&gt; 5% over 5 min</strong>, or circuit breaker open &gt; 15 min</td><td>We're being throttled, or Salesforce is down.</td></tr>
+</table></div>
+<p class="muted">Also tracked: the repair cap being hit (alert straight away), clock skew measured from echoes (open a ticket if over 1 s), failed jobs, and backlog size.</p>
+
+<!-- ================= 10 ================= -->
+<h2 id="s10"><span class="n">10</span>Out of scope this weekend</h2>
+<ul>
+  <li><strong>From the brief:</strong> deletes, Salesforce login screens, a user interface, a second region, and load testing against real Salesforce (the demo uses a fake CRM).</li>
+  <li><strong>Our choice:</strong> the initial load of the 5M records, the batch API, Salesforce event replay, a message broker (<a href="#appD">Appendix D</a>), field ownership, data-retention rules, and a production-ready service.</li>
+</ul>
+
+<!-- ================= APPENDICES ================= -->
+<h2 id="appA" class="pb"><span class="n">A</span>Remaining assumptions</h2>
+<div class="table-wrap"><table>
+  <tr><th>#</th><th>Question</th><th>Our assumption</th><th>If the answer is different</th></tr>
+  <tr><td>Q10</td><td>Who wins an exact tie (same millisecond)?</td><td>Salesforce, the system of record for sales.</td><td>Flip one rank in the ordering key.</td></tr>
+  <tr><td>Q11</td><td>Does Salesforce retry webhooks when we return 5xx?</td><td>Yes, for minutes.</td><td>Our own downtime loses webhooks. The 15-minute reconcile covers it, with less detailed history.</td></tr>
+  <tr><td>Q12</td><td>How quickly does Salesforce send a webhook?</td><td>≤ 5 s.</td><td>If over 25 s, the 30 s target can't be met inbound. We'd need to poll more often.</td></tr>
+  <tr><td>Q13 <span class="flag">⚠</span></td><td>Is there a batch API (200 records per call) that counts as one request?</td><td>Not used.</td><td>If yes, the stress-test drain falls from 138.7 min to minutes.</td></tr>
+  <tr><td>Q14</td><td>Do other integrations share the 100/s cap?</td><td>No.</td><td>Lower the budget and redo <a href="#s8">§8</a>.</td></tr>
+  <tr><td>Q15</td><td>Can sales users still edit while the API is down?</td><td>Yes (the harder case).</td><td>If not, there's nothing to reconcile. The drain is unchanged.</td></tr>
+  <tr><td>Q16</td><td>Does Salesforce offer a replayable event stream?</td><td>Not used.</td><td>Replay instead of querying, which keeps every value in between.</td></tr>
+  <tr><td>Q17</td><td>Does a 429 include <code>Retry-After</code>?</td><td>Sometimes.</td><td>Default to waiting 5 s.</td></tr>
+  <tr><td>Q18</td><td>Are owners Salesforce user IDs?</td><td>Yes.</td><td>Add a user-mapping table.</td></tr>
+</table></div>
+<p><strong>Where 20 edits/s comes from:</strong> about 500 users × 40–60 saves/day ≈ 28,000 edits/day. That's ≈ 0.9/s over a 9-hour day, or ≈ 3–5/s in a busy hour. 20/s gives about 4× headroom. These are not measured client numbers. The 100/s stress test represents bulk changes, such as reassigning the owner on many records.</p>
+
+<h2 id="appB"><span class="n">B</span>Columns</h2>
+<div class="table-wrap"><table>
+  <tr><th>Table</th><th>Columns</th></tr>
+  <tr><td><code>customers</code></td><td><code>id</code> PK, <code>sf_id</code> unique, <code>name</code>, <code>status</code>, <code>owner</code>, <code>created_at</code>, <code>created_by</code>, <code>created_source</code></td></tr>
+  <tr><td><code>contacts</code></td><td><code>id</code> PK, <code>sf_id</code> unique, <code>customer_id</code> → customers.id, <code>full_name</code>, <code>phone</code>, <code>email</code>, <code>city</code>, <code>owner</code>, <code>created_*</code></td></tr>
+  <tr><td><code>field_state</code></td><td>PK (<code>object_type</code>, <code>record_id</code>, <code>field</code>), <code>changed_at</code>, <code>source</code>, <code>changed_by</code>, <code>tiebreak</code>, <code>history_id</code>, <code>sf_value</code>, <code>sf_value_at</code>, <code>repair_count</code>, <code>repair_window_start</code></td></tr>
+  <tr><td><code>field_history</code></td><td><code>id</code> PK, <code>object_type</code>, <code>record_id</code>, <code>field</code>, <code>value</code>, <code>changed_at</code>, <code>received_at</code>, <code>source</code>, <code>changed_by</code>, <code>event_id</code>, <code>outcome</code> (applied / superseded / echo / duplicate)</td></tr>
+  <tr><td><code>inbound_events</code></td><td><code>event_id</code> PK, <code>object_type</code>, <code>sf_record_id</code>, <code>occurred_at</code>, <code>changed_by</code>, <code>payload</code> (raw JSON), <code>received_at</code>, <code>result</code></td></tr>
+  <tr><td><code>outbox</code></td><td><code>id</code> PK, <code>object_type</code>, <code>record_id</code>, <code>operation</code>, <code>fields</code> (names), <code>sent_values</code>, <code>sent_at</code>, <code>status</code> (pending / in_flight / done / failed), <code>priority</code> (live / backlog), <code>is_repair</code>, <code>attempts</code>, <code>next_attempt_at</code>, <code>locked_until</code>, <code>last_error</code>, <code>created_at</code>, <code>completed_at</code></td></tr>
+  <tr><td><code>sync_state</code></td><td><code>key</code> PK, <code>value</code>: <code>reconcile_watermark</code>, <code>last_webhook_at</code>, <code>outage_started_at</code></td></tr>
+</table></div>
+<ul>
+  <li><strong>Why the outbox stores field names, not values:</strong> the worker sends the current value at send time. If the city changes twice before the call, only the newest value is sent, once. <code>sent_values</code> is written <em>before</em> the call, because the echo can arrive before Salesforce's reply.</li>
+  <li><strong>Indexes:</strong> unique <code>sf_id</code>; <code>outbox(status, priority, next_attempt_at)</code>; <code>field_history(object_type, record_id, field, changed_at)</code>.</li>
+  <li><strong>Sizes:</strong>
+    <ul>
+      <li><code>field_state</code>: ~25M rows.</li>
+      <li><code>field_history</code>: ~47M rows/year, partitioned by month.</li>
+      <li><code>inbound_events</code>: kept 90 days.</li>
+      <li><code>outbox</code>: <code>done</code> rows deleted after 7 days.</li>
+    </ul>
+  </li>
+</ul>
+
+<h2 id="appC"><span class="n">C</span>Worked example: the brief's scenario</h2>
+<div class="table-wrap"><table>
+  <tr><th>Time</th><th>Event</th><th>Current</th><th><code>sf_value</code></th><th>History row</th><th>Outbox</th></tr>
+  <tr><td>11:00</td><td>Sales creates contact, city Pune (<code>evt_900</code>)</td><td>city Pune</td><td>Pune</td><td>Pune · sales · applied</td><td>none</td></tr>
+  <tr><td>11:10</td><td>Finance sets city Noida in the portal</td><td>city <strong>Noida</strong></td><td>Pune</td><td>Noida · finance · applied</td><td>#1 [city] pending</td></tr>
+  <tr><td>11:10:01</td><td>Worker sends Noida → 200</td><td>Noida</td><td>Noida</td><td>none</td><td>#1 done, sent Noida</td></tr>
+  <tr><td>11:10:02</td><td>Echo <code>evt_1000</code>: integration user, Noida = sent value</td><td>Noida</td><td>Noida</td><td>Noida · echo</td><td>none: no loop</td></tr>
+  <tr><td>11:30:04</td><td>Sales sets phone (<code>evt_1001</code>)</td><td>phone new, <strong>city still Noida</strong></td><td>phone new</td><td>phone · sales · applied</td><td>none</td></tr>
+  <tr><td>11:30:09</td><td><code>evt_1001</code> again</td><td>unchanged</td><td>unchanged</td><td>none (duplicate)</td><td>none</td></tr>
+  <tr><td>11:31</td><td>Late <code>evt_0999</code>: phone from 11:20</td><td>unchanged</td><td>unchanged</td><td>old phone · superseded</td><td>none</td></tr>
+</table></div>
+<p><strong>Who changed the city?</strong> Sales (Pune, 11:00), then finance (Noida, 11:10). <strong>Who changed the phone?</strong> Sales at 11:00, the late 11:20 edit (kept but not current), and sales at 11:30:04.</p>
+
+<h2 id="appD"><span class="n">D</span>Alternatives considered</h2>
+<div class="table-wrap"><table>
+  <tr><th>Option</th><th>Why not the main design</th><th>What we kept</th></tr>
+  <tr><td>Polling Salesforce</td><td>Loses values in between and the per-field "who". Uses part of the cap all the time.</td><td>The reconciler</td></tr>
+  <tr><td>Calling Salesforce directly from the save</td><td>Two separate writes: a crash or outage between them loses the edit. The cap can't be enforced.</td><td>Webhooks applied directly, in the request</td></tr>
+  <tr><td>Message broker (Kafka / RabbitMQ)</td><td>We'd still need the outbox to avoid two separate writes. It's one more system that can fail, and the demo must run on Node.js alone. At 5–25 calls/s, Salesforce's cap is the limit, not our queue.</td><td>If other systems need the changes later: Kafka fed from the outbox</td></tr>
+  <tr><td>Full event sourcing</td><td>Reading 5M records' current values would need precomputed read tables and snapshots. Too heavy for a sync feature.</td><td>History that is never changed, written next to the current values</td></tr>
+</table></div>
+
+<h2 id="appE"><span class="n">E</span>How the loop rule evolved</h2>
+<div class="note">
+<p><strong>v0: "Inbound changes never create outbox jobs." Replaced.</strong> It stopped the loop, but couldn't repair this race: finance saves Noida at .000, sales saves Pune at .400, and our worker sends Noida at .600, overwriting Pune in Salesforce. We apply Pune (.400 &gt; .000), and the Noida echo is ignored. The portal shows Pune and Salesforce shows Noida, and nothing ever fixes it.</p>
+<p><strong>v1: added <code>sf_value</code></strong> with the rule "send only while the current value ≠ <code>sf_value</code>". The Noida echo sets <code>sf_value</code> = Noida ≠ Pune, so we send Pune. Both arrival orders end with Pune on both sides.</p>
+<p style="margin:0"><strong>v2 (this document): an echo also has to match <code>sent_values</code>, and repair sends are capped.</strong> In v1, any change by the integration user counted as an echo. If Salesforce automation reformats the phone, then the echo sets <code>sf_value</code> to the reformatted number, which ≠ our current value. We would re-send our format, Salesforce would reformat it again, and this would repeat forever. Now a value that doesn't match counts as a Salesforce edit and is accepted. The cap of 3 repair sends per field in 10 min is the safety net for anything else.</p>
+</div>
+
+<footer>Design v2. v1 is kept as <code>design-document-v1.html</code>. The demo checks the rules in §7.2–§7.5: a duplicate, an older event after a newer one, an echo not sent back, and a pending call that survives a restart while the fake Salesforce is down.</footer>
+
+</div>
+</body>
+</html>

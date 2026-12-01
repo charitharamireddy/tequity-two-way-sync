@@ -1,0 +1,18 @@
+{
+  "name": "tequity-two-way-sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Two-way sync of customer and contact records between Salesforce and the Tequity portal (Round 3 exercise).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "migrate": "node src/db/migrate-cli.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "pg": "^8.23.1"
+  }
+}
