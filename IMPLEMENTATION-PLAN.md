@@ -14,8 +14,8 @@
 
 - [x] 0. Project setup
 - [x] 1. Database schema
-- [ ] 2. Merge engine (pure logic)
-- [ ] 3. Applying a merge to the database
+- [x] 2. Merge engine (pure logic)
+- [x] 3. Applying a merge to the database
 - [ ] 4. Inbound webhook endpoint
 - [ ] 5. Portal save API
 - [ ] 6. Fake Salesforce
@@ -149,27 +149,49 @@ test-support/          shared test helpers (kept outside test/ so the runner doe
   - **If D1 = B:** add `repair_count` and `repair_window_start` in migration `002`.
 - **Commit:** `db: schema with append-only history, one pending/in-flight job per record`
 
-### 2. Merge engine (pure logic, no database) · design §7, §8 ← riskiest, built first
-- **Goal:** given the stored ordering key and an incoming change, return `applied` or `superseded`.
-- **Build:**
-  - `orderingKey(changed_at, sourceRank, tiebreak)`, compared at millisecond precision.
-  - Salesforce outranks portal on ties. Between two Salesforce events, the higher `eventId` wins.
-- **Tests:**
-  - [ ] A newer change wins.
-  - [ ] An older change is `superseded`.
-  - [ ] Exact tie: Salesforce wins.
-  - [ ] Salesforce-vs-Salesforce tie: the higher `eventId` wins.
-  - [ ] Different fields are decided independently (city = Noida from the portal and the phone from `evt_1001` both survive).
-  - [ ] The same result in every arrival order (test all orderings of 3 changes).
-- **Commit:** `merge: per-field ordering key; Salesforce wins exact ties`
+### 2. Merge engine (pure logic, no database) · design §7, §8 ← riskiest, built first ✅
+- **Goal:** given the stored ordering key and an incoming change, return `applied`, `superseded` or `duplicate`.
+- **Built:**
+  - `src/fields.js`: the brief's field list, one place.
+  - `src/merge/orderingKey.js`: `makeKey`, `compareKeys`, `toMillis`. Times are cut to whole milliseconds, never rounded.
+  - `src/merge/mergeField.js`: `decideField`, `decideChange`, `applyToState`.
+- **Decisions made while building** (record these in the design document):
+  - **Portal tiebreak = the microsecond database timestamp**, not the history row ID as planned. History rows can't be updated, so the ID isn't known before the outcome is decided. The timestamp is taken after the row lock, so a later save always sorts higher. That's the same guarantee.
+  - **eventIds are compared in natural order**, so `evt_1001` beats `evt_999` (plain text order would get this wrong).
+  - **`duplicate` outcome:** the same key, or the same millisecond, source and value (Salesforce re-sending a change with a new eventId). The current value doesn't change, but the history row is still written.
+- **Tests** (`test/merge/mergeField.test.js`, 15 tests):
+  - [x] A newer change wins.
+  - [x] An older change is `superseded`.
+  - [x] Exact tie: Salesforce wins.
+  - [x] Salesforce-vs-Salesforce tie: the higher `eventId` wins (compared as numbers).
+  - [x] Portal-vs-portal in the same millisecond: the later microsecond timestamp wins.
+  - [x] Different fields are decided independently (city = Noida from the portal and the phone from `evt_1001` both survive).
+  - [x] A late webhook can lose on phone and win on email.
+  - [x] The same result in every arrival order: all **24** orders of the brief's scenario, and all 6 orders of a same-millisecond tie.
+  - [x] Bad input is refused.
+- **Commit:** `merge: per-field ordering key; Salesforce wins exact ties; natural eventId order`
 
-### 3. Applying a merge to the database · design §7
+### 3. Applying a merge to the database · design §7 ✅
 - **Goal:** `applyChange()` in one transaction: lock the record row, add history, update `field_state` and the current value if the change wins.
-- **Tests:**
-  - [ ] Every change adds exactly one `field_history` row, whether `applied` or `superseded`.
-  - [ ] Two concurrent changes to the same record are applied one after the other, with no lost update.
-  - [ ] An error rolls back everything (no history row, no value change).
-- **Commit:** `merge: apply in one transaction with row lock`
+- **Built:** `src/merge/applyChange.js`.
+  - `applyChange(db, change)` opens its own transaction.
+  - `applyChangeInTx(tx, change)` runs inside the caller's transaction (the webhook handler will use it).
+  - Portal time comes from `clock_timestamp()` after `SELECT … FOR UPDATE`. A portal change that brings its own time is refused.
+  - It doesn't touch `sf_value`; subtask 9 owns that.
+- **Tests** (`test/merge/applyChange.test.js`, 13 tests):
+  - [x] An applied change updates the record column, `field_state` and history.
+  - [x] The brief's scenario: Pune → Noida (portal) → phone (`evt_1001`). City stays Noida, and the history answers "who changed the city".
+  - [x] A late `evt_0999` is superseded for phone and applied for email.
+  - [x] Every change adds exactly one history row per field (applied, superseded and duplicate).
+  - [x] Portal time comes from the database clock; the tiebreak is a microsecond timestamp.
+  - [x] Concurrent changes to different fields all survive; concurrent changes to the same field leave one winner, with every edit in history.
+  - [x] An error rolls back everything, including when the caller's outer transaction fails.
+  - [x] An unknown record or invalid input writes nothing.
+  - [ ] Real concurrency on Postgres (`TEST_DATABASE_URL`). PGlite runs transactions one at a time, so there the row lock isn't really challenged. **Not run yet.**
+- **Notes for later subtasks:**
+  - **Subtask 4:** `field_history.event_id` references `inbound_events`, so the webhook handler must insert the event row **before** calling `applyChangeInTx` (the design already says it is the first insert).
+  - **Subtask 11:** reconciled changes have no eventId. Decide on a synthetic one (e.g. `reconcile:<sf_id>:<LastModifiedDate>`) stored in `inbound_events`, and use it as the tiebreak.
+- **Commit:** `merge: apply in one transaction with row lock; portal time from Postgres clock`
 
 ### 4. Inbound webhook endpoint · design §5, §8
 - **Goal:** `POST /webhooks/salesforce`: verify the HMAC, validate, insert `event_id` first, find or lock the record (by `sf_id` or `portalId`), merge each field, commit, return 200.
